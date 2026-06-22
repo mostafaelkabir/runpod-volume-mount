@@ -115,16 +115,16 @@ it, or because a folder is very large/deep — like a git repo with
 thousands of small files), use sync instead of the mount:
 
 ```bash
-python -m runpod_volume.cli sync-pull YOLO-MIT/runs   # downloads to workspace/YOLO-MIT/runs
+python -m runpod_volume.cli sync-pull your-project/runs   # downloads to workspace/your-project/runs
 # ... work on it locally ...
-python -m runpod_volume.cli sync-push YOLO-MIT/runs   # uploads only changed files back
+python -m runpod_volume.cli sync-push your-project/runs   # uploads only changed files back
 ```
 
 Sync only transfers files that changed (by size), so re-running it is fast.
 Check folder size before syncing large things:
 
 ```bash
-python -m runpod_volume.cli ls YOLO-MIT/runs
+python -m runpod_volume.cli ls your-project/runs
 ```
 
 ---
