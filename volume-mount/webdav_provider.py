@@ -9,8 +9,9 @@ same S3 prefix on every repeated PROPFIND (VS Code/Finder issue many).
 from __future__ import annotations
 
 import io
+import mimetypes
 import time
-from datetime import timezone
+from datetime import datetime, timezone
 from threading import Lock
 
 from wsgidav.dav_error import DAVError, HTTP_FORBIDDEN, HTTP_NOT_FOUND
@@ -116,10 +117,11 @@ class S3Collection(DAVCollection):
 
         if name in self._file_meta:
             key = self._prefix + name
-            try:
-                meta = self._s3.head_object(Bucket=self._bucket, Key=key)
-            except Exception:
-                meta = self._file_meta[name]
+            # Reuse the metadata we already have from the bulk directory
+            # listing (Size, LastModified, ETag) — calling head_object here
+            # would mean one extra slow API round trip per visible file
+            # every time a folder is listed.
+            meta = self._file_meta[name]
             return S3Object(child_path, self.environ, self._s3, self._bucket, key, meta, self._cache)
 
         return None
@@ -136,10 +138,12 @@ class S3Collection(DAVCollection):
 
     def create_empty_resource(self, name):
         key = self._prefix + name
-        self._s3.put_object(Bucket=self._bucket, Key=key, Body=b"")
+        resp = self._s3.put_object(Bucket=self._bucket, Key=key, Body=b"")
         self._cache.invalidate(self._prefix)
         child_path = self.path.rstrip("/") + "/" + name
-        meta = self._s3.head_object(Bucket=self._bucket, Key=key)
+        # Build metadata locally instead of an extra head_object round trip —
+        # we just created it, so we already know everything about it.
+        meta = {"Size": 0, "LastModified": datetime.now(timezone.utc), "ETag": resp.get("ETag", "")}
         return S3Object(child_path, self.environ, self._s3, self._bucket, key, meta, self._cache)
 
     def support_recursive_delete(self):
@@ -172,7 +176,13 @@ class S3Object(DAVNonCollection):
         return self._meta.get("ContentLength") or self._meta.get("Size", 0)
 
     def get_content_type(self):
-        return self._meta.get("ContentType", "application/octet-stream")
+        # Bulk listings don't include ContentType (only head_object does).
+        # Guess from the filename instead of paying for an extra API call.
+        content_type = self._meta.get("ContentType")
+        if content_type:
+            return content_type
+        guessed, _ = mimetypes.guess_type(self._key)
+        return guessed or "application/octet-stream"
 
     def get_last_modified(self):
         dt = self._meta.get("LastModified")
